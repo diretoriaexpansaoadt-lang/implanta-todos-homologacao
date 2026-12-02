@@ -2501,6 +2501,8 @@ function renderUnits() {
   const forecast = selectedUnit ? unitOpeningForecast(selectedUnit.id) : null;
   const scheduleButton = document.getElementById("editOpeningPlanBtn");
   if (scheduleButton) scheduleButton.hidden = !selectedUnit || !can("manageUnits") || isImplementationArchived(selectedUnit);
+  const deactivateButton = document.getElementById("deactivateUnitBtn");
+  if (deactivateButton) deactivateButton.hidden = !selectedUnit || currentUser()?.role !== "Administrador";
   const selectedForecast = document.getElementById("selectedUnitForecast");
   selectedForecast.textContent = forecast ? forecast.label : "Previsão em análise";
   selectedForecast.className = `unit-forecast-text ${forecast?.className || ""}`;
@@ -3233,6 +3235,20 @@ document.getElementById("createUnitBtn").addEventListener("click", async () => {
   localStorage.setItem(SELECTED_UNIT_STORAGE_KEY, selectedUnitId);
   render();
   await saveRemoteState();
+});
+
+document.getElementById("deactivateUnitBtn")?.addEventListener("click", async () => {
+  const unit = units.find(row => row.id === selectedUnitId && row.active);
+  if (!unit || currentUser()?.role !== "Administrador") return;
+  if (!confirm(`Retirar ${unit.name} da operação? Ela não aparecerá nos painéis; os registros serão preservados.`)) return;
+  try {
+    const response = await apiFetch("/api/units/deactivate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unitId: unit.id, expectedExportedAt: lastRemoteSync }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Não foi possível retirar a unidade.");
+    lastRemoteSync = result.exportedAt || "";
+    applyAppState(result);
+    render();
+  } catch (error) { alert(error.message || "Não foi possível retirar a unidade."); }
 });
 
 document.getElementById("editOpeningPlanBtn")?.addEventListener("click", async () => {

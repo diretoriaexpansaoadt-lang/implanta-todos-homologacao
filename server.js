@@ -145,11 +145,11 @@ function getState() {
   return repository.get();
 }
 
-async function saveState(state) {
+async function saveState(state, options = {}) {
   const write = stateWriteQueue.then(async () => {
   if (typeof state === "function") state = state(getState());
   else state.categories = getState().categories || [];
-  OpeningSchedule.apply(state);
+  if (!options.skipSchedule) OpeningSchedule.apply(state);
   const clean = {
     exportedAt: new Date(Math.max(Date.now(), (Date.parse(getState().exportedAt) || 0) + 1)).toISOString(),
     activeUserId: state.activeUserId || "",
@@ -934,6 +934,22 @@ const server = http.createServer(async (req, res) => {
       }
       await audit(req, user, "state.updated", { exportedAt: saved.exportedAt });
       return sendJson(res, 200, stateForUser(saved, user));
+    }
+    if (route === "/api/units/deactivate" && req.method === "POST") {
+      const user = requireAuthentication(req, res, ["Administrador"]);
+      if (!user || !requireCsrf(req, res)) return;
+      const input = JSON.parse(await readBody(req));
+      try {
+        const saved = await saveState(current => {
+          if (!input.expectedExportedAt || input.expectedExportedAt !== current.exportedAt) throw new Error("Os dados foram atualizados por outro usuário. Recarregue antes de continuar.");
+          const unit = current.units.find(candidate => candidate.id === input.unitId && candidate.active !== false);
+          if (!unit) throw new Error("Unidade não encontrada ou já retirada da operação.");
+          unit.active = false;
+          return current;
+        }, { skipSchedule: true });
+        await audit(req, user, "unit.deactivated", { unitId: input.unitId });
+        return sendJson(res, 200, stateForUser(saved, user));
+      } catch (error) { return sendJson(res, 400, { error: error.message || "Não foi possível retirar a unidade." }); }
     }
     if (route === "/api/items/edit" && req.method === "POST") {
       const user = requireAuthentication(req, res, ["Administrador"]);
