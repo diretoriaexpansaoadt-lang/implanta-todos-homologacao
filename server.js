@@ -856,7 +856,7 @@ function readBody(req) {
 function serveStatic(req, res) {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
-  const publicFiles = new Set(["/index.html", "/app.js", "/schedule.js", "/styles.css", "/data.js", "/assets/logo-adt.png"]);
+  const publicFiles = new Set(["/index.html", "/app.js", "/schedule.js", "/styles.css", "/data.js", "/assets/logo-adt.png", "/logo-integra.png"]);
   if (!publicFiles.has(pathname)) {
     res.writeHead(403);
     res.end("Forbidden");
