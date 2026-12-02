@@ -145,12 +145,16 @@ function getState() {
 }
 
 async function saveState(state) {
+  const write = stateWriteQueue.then(async () => {
+  if (typeof state === "function") state = state(getState());
+  else state.categories = getState().categories || [];
   OpeningSchedule.apply(state);
   const clean = {
     exportedAt: new Date().toISOString(),
     activeUserId: state.activeUserId || "",
     selectedUnitId: state.selectedUnitId || "",
     items: Array.isArray(state.items) ? state.items : [],
+    categories: Array.isArray(state.categories) ? state.categories : [],
     users: Array.isArray(state.users) ? state.users : [],
     units: Array.isArray(state.units) ? state.units : [],
     checklist: state.checklist && typeof state.checklist === "object" && !Array.isArray(state.checklist) ? state.checklist : {},
@@ -168,10 +172,11 @@ async function saveState(state) {
     senha: undefined,
   }));
   // Serializa gravações para evitar que requisições concorrentes percam alterações.
-  const write = stateWriteQueue.then(() => repository.save(clean));
-  stateWriteQueue = write.catch(() => {});
-  await write;
+  await repository.save(clean);
   return clean;
+  });
+  stateWriteQueue = write.catch(() => {});
+  return write;
 }
 
 function publicUser(user) {
@@ -913,9 +918,31 @@ const server = http.createServer(async (req, res) => {
       const user = requireAuthentication(req, res);
       if (!user || !requireCsrf(req, res)) return;
       const incoming = JSON.parse(await readBody(req));
-      const saved = await saveState(stateUpdateForUser(getState(), incoming, user));
+      const saved = await saveState(current => {
+        const next = stateUpdateForUser(current, incoming, user);
+        next.categories = current.categories || [];
+        return next;
+      });
       await audit(req, user, "state.updated", { exportedAt: saved.exportedAt });
       return sendJson(res, 200, stateForUser(saved, user));
+    }
+    if (route === "/api/categories" && req.method === "POST") {
+      const user = requireAuthentication(req, res, ["Administrador"]);
+      if (!user || !requireCsrf(req, res)) return;
+      const input = JSON.parse(await readBody(req));
+      const name = String(input.name || "").trim();
+      if (!name || name.length > 100) return sendJson(res, 400, { error: "Informe uma categoria com até 100 caracteres." });
+      const saved = await saveState(current => {
+        const all = [...(current.categories || []), ...(current.items || []).map(item => item.categoria || item.Categoria || "")];
+        if (all.some(value => String(value).trim().localeCompare(name, "pt-BR", { sensitivity: "base" }) === 0)) {
+          const error = new Error("Esta categoria já existe."); error.code = "DUPLICATE_CATEGORY"; throw error;
+        }
+        current.categories = [...(current.categories || []), name];
+        return current;
+      }).catch(error => { if (error.code === "DUPLICATE_CATEGORY") return null; throw error; });
+      if (!saved) return sendJson(res, 409, { error: "Esta categoria já existe." });
+      await audit(req, user, "category.created", { name });
+      return sendJson(res, 201, { categories: saved.categories, exportedAt: saved.exportedAt });
     }
     if (route === "/api/invite" && req.method === "POST") {
       const user = requireAuthentication(req, res, ["Administrador"]);
@@ -1030,3 +1057,4 @@ start().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+

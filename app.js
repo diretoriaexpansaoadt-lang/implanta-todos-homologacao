@@ -140,6 +140,7 @@ const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 let items = loadItems();
+let registeredCategories = [];
 let currentView = "dashboard";
 let selectedIssues = new Set();
 let showArchivedDocuments = false;
@@ -1471,6 +1472,7 @@ function appState() {
     activeUserId,
     selectedUnitId,
     items,
+    categories: registeredCategories,
     users,
     units,
     checklist,
@@ -1519,6 +1521,7 @@ function renderOpeningNotice() {
 
 function applyAppState(state) {
   if (!state || typeof state !== "object") return false;
+  if (Array.isArray(state.categories)) registeredCategories = state.categories.filter(value => typeof value === "string");
   const loggedId = authenticatedUserId;
   if (Array.isArray(state.items)) items = mergeRequiredChecklistItems(state.items.map(normalizeItem));
   if (Array.isArray(state.users)) users = state.users.map(normalizeUser);
@@ -1841,9 +1844,12 @@ function renderDashboardUnitFilter() {
 }
 
 function renderFilters() {
-  fillSelect("categoryFilter", unique(items.map((item) => item.categoria)), "Todas as categorias");
-  fillSelect("myUnitCategoryFilter", unique(items.map((item) => item.categoria)), "Todas as categorias");
-  fillSelect("selectedUnitCategoryFilter", unique(items.map((item) => item.categoria)), "Todas as categorias");
+  const categoryNames = unique([...registeredCategories, ...items.map((item) => item.categoria)]).sort((a,b) => a.localeCompare(b, "pt-BR"));
+  fillSelect("categoryFilter", categoryNames, "Todas as categorias");
+  fillSelect("myUnitCategoryFilter", categoryNames, "Todas as categorias");
+  fillSelect("selectedUnitCategoryFilter", categoryNames, "Todas as categorias");
+  const create = document.getElementById("addCategoryBtn");
+  if (create) create.hidden = currentUser()?.role !== "Administrador";
   fillSelect("statusFilter", baseData.statuses, "Todos os status");
   fillSelect("priorityFilter", baseData.priorities, "Todas as prioridades");
   renderItemsUnitFilter();
@@ -2859,7 +2865,7 @@ function addChecklistItemFromPrompt() {
 }
 
 function chooseExistingItemCategory() {
-  const categories = unique(items.map((item) => item.categoria));
+  const categories = unique([...registeredCategories, ...items.map((item) => item.categoria)]).sort((a,b) => a.localeCompare(b, "pt-BR"));
   if (!categories.length) {
     alert("Cadastre ao menos uma categoria antes de adicionar itens.");
     return "";
@@ -3182,6 +3188,22 @@ document.getElementById("myUnitComparisonBody").addEventListener("click", (event
 document.getElementById("unitsSearchInput").addEventListener("input", renderUnits);
 document.getElementById("selectedUnitCategoryFilter").addEventListener("input", renderUnits);
 document.getElementById("addChecklistItemBtn")?.addEventListener("click", addChecklistItemFromPrompt);
+document.getElementById("addCategoryBtn")?.addEventListener("click", async () => {
+  if (currentUser()?.role !== "Administrador") return;
+  const value = prompt("Nome da nova categoria:");
+  if (value === null) return;
+  const name = value.trim();
+  if (!name || name.length > 100) return alert("Informe uma categoria com até 100 caracteres.");
+  try {
+    const response = await apiFetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    const result = await response.json();
+    if (!response.ok) return alert(result.error || "Não foi possível cadastrar a categoria.");
+    registeredCategories = result.categories;
+    lastRemoteSync = result.exportedAt || lastRemoteSync;
+    renderFilters();
+    alert("Categoria cadastrada com sucesso.");
+  } catch { alert("Não foi possível conectar ao servidor."); }
+});
 document.getElementById("addSelectedChecklistItemBtn")?.addEventListener("click", addChecklistItemFromPrompt);
 document.getElementById("createUnitBtn").addEventListener("click", async () => {
   if (!can("manageUnits")) return alert("Seu perfil não permite criar unidades.");
@@ -3869,3 +3891,4 @@ function playLoginSound(){
  run();window.addEventListener("pointerdown",run,{once:true});window.addEventListener("keydown",run,{once:true});
 }
 if(!isAuthenticated())playLoginSound();
+
