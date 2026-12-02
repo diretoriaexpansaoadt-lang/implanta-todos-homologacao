@@ -2479,7 +2479,8 @@ function renderUnits() {
     const progress = unitProgress(unit.id);
     const forecast = unitOpeningForecast(unit.id);
     return `
-      <button class="unit-card ${unit.id === selectedUnitId ? "is-selected" : ""}" data-select-unit="${escapeHtml(unit.id)}">
+      <div class="unit-card-container">
+      <button type="button" class="unit-card ${unit.id === selectedUnitId ? "is-selected" : ""}" data-select-unit="${escapeHtml(unit.id)}">
         <span>${escapeHtml(unitOwnerName(unit))}</span>
         <strong>${escapeHtml(unit.name)}</strong>
         <em class="opening-forecast ${forecast.className}">${escapeHtml(forecast.label)}</em>
@@ -2490,6 +2491,8 @@ function renderUnits() {
           <em>${progress.overdue} vencidos</em>
         </div>
       </button>
+      ${currentUser()?.role === "Administrador" ? `<button class="danger-button small-action unit-delete-button" type="button" data-deactivate-unit="${escapeAttr(unit.id)}" aria-label="Excluir unidade ${escapeAttr(unit.name)}">Excluir unidade</button>` : ""}
+      </div>
     `;
   }).join("") : `<div class="empty">Nenhuma unidade encontrada.</div>`;
 
@@ -2501,8 +2504,6 @@ function renderUnits() {
   const forecast = selectedUnit ? unitOpeningForecast(selectedUnit.id) : null;
   const scheduleButton = document.getElementById("editOpeningPlanBtn");
   if (scheduleButton) scheduleButton.hidden = !selectedUnit || !can("manageUnits") || isImplementationArchived(selectedUnit);
-  const deactivateButton = document.getElementById("deactivateUnitBtn");
-  if (deactivateButton) deactivateButton.hidden = !selectedUnit || currentUser()?.role !== "Administrador";
   const selectedForecast = document.getElementById("selectedUnitForecast");
   selectedForecast.textContent = forecast ? forecast.label : "Previsão em análise";
   selectedForecast.className = `unit-forecast-text ${forecast?.className || ""}`;
@@ -3237,10 +3238,10 @@ document.getElementById("createUnitBtn").addEventListener("click", async () => {
   await saveRemoteState();
 });
 
-document.getElementById("deactivateUnitBtn")?.addEventListener("click", async () => {
-  const unit = units.find(row => row.id === selectedUnitId && row.active);
+async function deactivateUnit(unitId) {
+  const unit = units.find(row => row.id === unitId && row.active);
   if (!unit || currentUser()?.role !== "Administrador") return;
-  if (!confirm(`Retirar ${unit.name} da operação? Ela não aparecerá nos painéis; os registros serão preservados.`)) return;
+  if (!confirm(`Excluir ${unit.name} da operação? Ela deixará de aparecer nos painéis e seus registros serão mantidos.`)) return;
   try {
     const response = await apiFetch("/api/units/deactivate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unitId: unit.id, expectedExportedAt: lastRemoteSync }) });
     const result = await response.json();
@@ -3249,7 +3250,7 @@ document.getElementById("deactivateUnitBtn")?.addEventListener("click", async ()
     applyAppState(result);
     render();
   } catch (error) { alert(error.message || "Não foi possível retirar a unidade."); }
-});
+}
 
 document.getElementById("editOpeningPlanBtn")?.addEventListener("click", async () => {
   if (!can("manageUnits")) return;
@@ -3265,6 +3266,8 @@ document.getElementById("editOpeningPlanBtn")?.addEventListener("click", async (
 });
 
 document.getElementById("unitsOverview").addEventListener("click", (event) => {
+  const remove = event.target.closest("[data-deactivate-unit]");
+  if (remove) { deactivateUnit(remove.dataset.deactivateUnit); return; }
   const button = event.target.closest("[data-select-unit]");
   if (!button) return;
   selectedUnitId = button.dataset.selectUnit;

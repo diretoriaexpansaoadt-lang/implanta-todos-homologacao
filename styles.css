@@ -1904,6 +1904,31 @@ select,
   box-shadow: var(--shadow);
 }
 
+.unit-card-container {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.unit-card-container .unit-card {
+  width: 100%;
+  flex: 1;
+  min-height: 120px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.unit-delete-button {
+  align-self: flex-start;
+}
+
 .unit-card:hover,
 .unit-card.is-selected {
   border-color: var(--teal);
