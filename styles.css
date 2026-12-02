@@ -665,6 +665,17 @@ select,
   align-items: center;
 }
 
+/* Espaço de leitura para o nome, mantendo fornecedor e link compactos. */
+#itemsTable th:nth-child(2),
+#itemsTable td:nth-child(2) { min-width: 200px; width: 200px; }
+#itemsTable th:nth-child(5),
+#itemsTable td:nth-child(5) { min-width: 125px; width: 135px; }
+#itemsTable th:nth-child(6),
+#itemsTable td:nth-child(6) { min-width: 150px; width: 165px; }
+#itemsTable td:nth-child(5) .cell-input,
+#itemsTable td:nth-child(6) .cell-input { min-width: 0; }
+#itemsTable .link-cell { grid-template-columns: minmax(65px, 1fr) auto; }
+
 .supplier-link {
   display: inline-flex;
   align-items: center;

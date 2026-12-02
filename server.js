@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const OpeningSchedule = require("./schedule");
+const { editItem } = require("./item-edit");
 const { loadConfig } = require("./lib/config");
 const { createRepository } = require("./lib/repository");
 const { createStorage } = require("./lib/storage");
@@ -150,7 +151,7 @@ async function saveState(state) {
   else state.categories = getState().categories || [];
   OpeningSchedule.apply(state);
   const clean = {
-    exportedAt: new Date().toISOString(),
+    exportedAt: new Date(Math.max(Date.now(), (Date.parse(getState().exportedAt) || 0) + 1)).toISOString(),
     activeUserId: state.activeUserId || "",
     selectedUnitId: state.selectedUnitId || "",
     items: Array.isArray(state.items) ? state.items : [],
@@ -918,13 +919,31 @@ const server = http.createServer(async (req, res) => {
       const user = requireAuthentication(req, res);
       if (!user || !requireCsrf(req, res)) return;
       const incoming = JSON.parse(await readBody(req));
-      const saved = await saveState(current => {
+      let saved;
+      try { saved = await saveState(current => {
+        if (!incoming.expectedExportedAt || incoming.expectedExportedAt !== current.exportedAt) {
+          const error = new Error("Os dados foram atualizados por outro usuário. Recarregue antes de salvar.");
+          error.code = "STALE_STATE"; throw error;
+        }
         const next = stateUpdateForUser(current, incoming, user);
         next.categories = current.categories || [];
         return next;
-      });
+      }); } catch (error) {
+        if (error.code === "STALE_STATE") return sendJson(res, 409, { error: error.message });
+        throw error;
+      }
       await audit(req, user, "state.updated", { exportedAt: saved.exportedAt });
       return sendJson(res, 200, stateForUser(saved, user));
+    }
+    if (route === "/api/items/edit" && req.method === "POST") {
+      const user = requireAuthentication(req, res, ["Administrador"]);
+      if (!user || !requireCsrf(req, res)) return;
+      const input = JSON.parse(await readBody(req));
+      try {
+        const saved = await saveState(current => editItem(current, input));
+        await audit(req, user, "item.edited", { itemId: input.itemId, unitId: input.unitId, scope: input.scope });
+        return sendJson(res, 200, stateForUser(saved, user));
+      } catch (error) { return sendJson(res, 400, { error: error.message || "Não foi possível atualizar o item." }); }
     }
     if (route === "/api/categories" && req.method === "POST") {
       const user = requireAuthentication(req, res, ["Administrador"]);

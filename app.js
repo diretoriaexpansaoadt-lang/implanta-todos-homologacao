@@ -749,6 +749,9 @@ function itemForUnit(item, unitId) {
   const entry = checklistEntry(unitId, item.id);
   return {
     ...item,
+    item: entry.item ?? item.item,
+    descricao: entry.descricao ?? item.descricao,
+    categoria: entry.categoria ?? item.categoria,
     fornecedor: entry.fornecedor ?? item.fornecedor,
     fornecedorLink: entry.fornecedorLink ?? item.fornecedorLink,
     valor: entry.valor ?? item.valor,
@@ -1340,6 +1343,9 @@ function fallbackView() {
 
 function repairDisplayText(value) {
   let text = String(value ?? "");
+  // A sequência U+FFFD perdeu os bytes originais; corrigir apenas o termo
+  // confirmado na base original, preservando textos desconhecidos.
+  text = text.replace(/\bGAL[\uFFFD?]+O(?=\s+5\s+LITROS\b)/gi, match => match[0] === "g" ? "galão" : "GALÃO");
   for (let pass = 0; pass < 3; pass++) {
     const repaired = text.replace(/[\u00c2\u00c3][\u0080-\u00bf]+/g, (chunk) => {
       try { return decodeURIComponent(Array.from(chunk, (c) => "%" + c.charCodeAt(0).toString(16)).join("")); }
@@ -1594,10 +1600,12 @@ async function saveRemoteState() {
     const response = await apiFetch("/api/state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(appState()),
+      body: JSON.stringify({ ...appState(), expectedExportedAt: lastRemoteSync }),
     });
+    const result = await response.json();
+    if (response.ok) lastRemoteSync = result.exportedAt || lastRemoteSync;
     if (stateLabel) {
-      stateLabel.textContent = response.ok ? "Sincronizado com o servidor" : "Falha ao sincronizar";
+      stateLabel.textContent = response.ok ? "Sincronizado com o servidor" : (result.error || "Falha ao sincronizar");
       stateLabel.style.color = response.ok ? "#15803d" : "#b91c1c";
     }
     return response.ok;
@@ -1844,7 +1852,7 @@ function renderDashboardUnitFilter() {
 }
 
 function renderFilters() {
-  const categoryNames = unique([...registeredCategories, ...items.map((item) => item.categoria)]).sort((a,b) => a.localeCompare(b, "pt-BR"));
+  const categoryNames = unique([...registeredCategories, ...items.flatMap((item) => [item.categoria, itemForUnit(item, selectedUnitId || currentUnit()?.id).categoria])]).sort((a,b) => a.localeCompare(b, "pt-BR"));
   fillSelect("categoryFilter", categoryNames, "Todas as categorias");
   fillSelect("myUnitCategoryFilter", categoryNames, "Todas as categorias");
   fillSelect("selectedUnitCategoryFilter", categoryNames, "Todas as categorias");
@@ -2310,10 +2318,14 @@ function getChecklistRows(unitId, options = {}) {
   const status = document.getElementById(options.statusId || "")?.value || "";
   return items.filter((item) => {
     const done = isChecklistDone(unitId, item.id);
-    const hay = `${item.item} ${item.descricao} ${item.fornecedor} ${item.categoria}`.toLowerCase();
+    const scoped = itemForUnit(item, unitId);
+    const hay = `${scoped.item} ${scoped.descricao} ${scoped.fornecedor} ${scoped.categoria}`.toLowerCase();
     return (!query || hay.includes(query)) &&
-      (!category || item.categoria === category) &&
+      (!category || scoped.categoria === category) &&
       (!status || (status === "done" ? done : !done));
+  }).sort((a, b) => {
+    const left = itemForUnit(a, unitId), right = itemForUnit(b, unitId);
+    return left.categoria.localeCompare(right.categoria, "pt-BR", { sensitivity: "base" }) || left.item.localeCompare(right.item, "pt-BR", { sensitivity: "base" });
   });
 }
 
@@ -2352,6 +2364,7 @@ function renderChecklist(unitId, containerId, options = {}) {
           <p>Quantidade: ${escapeHtml(String(scoped.quantidade === "" ? "Não informada" : scoped.quantidade))} · Valor unitário: ${money.format(Number(scoped.valor) || 0)}</p>
           <div class="checklist-actions">
             ${supplierLink(scoped, "Abrir link")}
+            ${currentUser()?.role === "Administrador" ? `<button class="ghost-button small-action" type="button" data-item-edit="${escapeHtml(item.id)}">Editar item</button>` : ""}
             ${can("editItems") ? `<button class="danger-button small-action" type="button" data-item-delete="${escapeHtml(item.id)}">Excluir item</button>` : ""}
             <input class="check-note" data-checklist-field="note" placeholder="Observação da unidade" value="${escapeAttr(entry.note || "")}" ${disabled} />
           </div>
@@ -3285,7 +3298,34 @@ document.getElementById("myUnitChecklist").addEventListener("change", handleChec
 document.getElementById("selectedUnitChecklist").addEventListener("input", handleChecklistInput);
 document.getElementById("selectedUnitChecklist").addEventListener("change", handleChecklistInput);
 
-function handleChecklistItemDelete(event) {
+async function handleChecklistItemDelete(event) {
+  const edit = event.target.closest("[data-item-edit]");
+  if (edit) {
+    if (currentUser()?.role !== "Administrador") return;
+    const row = edit.closest("[data-unit-id]");
+    const unitId = row?.dataset.unitId;
+    const item = items.find(candidate => candidate.id === edit.dataset.itemEdit);
+    if (!unitId || !item) return;
+    const scope = prompt("Onde aplicar?\n1 - Somente nesta unidade\n2 - Somente em futuras franquias", "1");
+    if (scope === null) return;
+    if (!["1", "2"].includes(scope.trim())) return alert("Escolha 1 ou 2.");
+    const existing = scope.trim() === "1" ? itemForUnit(item, unitId) : item;
+    const name = prompt("Nome do item:", existing.item);
+    if (name === null) return;
+    const description = prompt("Descrição:", existing.descricao || "");
+    if (description === null) return;
+    const category = prompt("Categoria:", existing.categoria || "");
+    if (category === null) return;
+    try {
+      const response = await apiFetch("/api/items/edit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({itemId:item.id,unitId,scope:scope.trim() === "1" ? "unit" : "future",changes:{item:name,descricao:description,categoria:category}}) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Não foi possível atualizar o item.");
+      lastRemoteSync = result.exportedAt || "";
+      applyAppState(result);
+      render();
+    } catch (error) { alert(error.message || "Não foi possível atualizar o item."); }
+    return;
+  }
   const photoButton = event.target.closest("[data-view-item-photo]");
   if (photoButton) { openItemPhoto(photoButton.dataset.viewItemPhoto); return; }
   const button = event.target.closest("[data-item-delete]");
