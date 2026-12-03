@@ -2014,14 +2014,20 @@ function renderCategoryBars() {
     if (sort === "pending") return b.pending - a.pending;
     return b.total - a.total;
   });
-  const max = Math.max(...rows.map((row) => row.total), 1);
-  document.getElementById("categoryBars").innerHTML = rows.map((row) => `
+  const max = Math.max(0, ...rows.map((row) => row.total));
+  const grandTotal = sum(rows, (row) => row.total);
+  const percentage = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const container = document.getElementById("categoryBars");
+  container.innerHTML = rows.map((row) => `
     <div class="bar-row">
       <div class="bar-label" title="${escapeHtml(row.category)}">${escapeHtml(row.category)}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (row.total / max) * 100)}%"></div></div>
-      <div class="bar-value">${money.format(row.total)}</div>
+      <div class="bar-track"><div class="bar-fill"></div></div>
+      <div class="bar-value"><span>${money.format(row.total)}</span><span class="bar-percent">${percentage.format(grandTotal > 0 ? (row.total / grandTotal) * 100 : 0)}% do total</span></div>
     </div>
   `).join("");
+  container.querySelectorAll(".bar-fill").forEach((bar, index) => {
+    bar.style.width = `${max > 0 ? Math.max(0, Math.min(100, (rows[index].total / max) * 100)) : 0}%`;
+  });
 }
 
 function renderStatusDonut() {
