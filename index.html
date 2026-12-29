@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Implanta TODOS | Audição de TODOS</title>
     <link rel="stylesheet" href="./styles.css?v=20261203-grafico" />
+    <link rel="stylesheet" href="./roadmap.css?v=1" />
   </head>
   <body>
     <section id="loginScreen" class="login-screen">
@@ -45,6 +46,7 @@
         </div>
         <nav class="nav" aria-label="Navegação">
           <button class="nav-item is-active" data-view="dashboard" title="Dashboard"><span>⌂</span>Dashboard</button>
+          <button class="nav-item" data-view="implementationRoadmap" title="Passo a passo da implantação"><span>◇</span>Passo a passo</button>
           <button class="nav-item" data-view="items" title="Base de itens"><span>☷</span>Itens</button>
           <button class="nav-item" data-view="pending" title="Pendências"><span>!</span>Pendências</button>
           <button class="nav-item" data-view="alerts" title="Alertas"><span>⏱</span>Alertas</button>
@@ -88,6 +90,8 @@
             <button id="logoutBtn" class="ghost-button">Sair</button>
           </div>
         </header>
+
+        <section id="implementationRoadmapView" class="view"><div id="implementationRoadmapRoot"></div></section>
 
         <section id="dashboardView" class="view is-visible">
           
@@ -444,7 +448,10 @@
 
     <script src="./data.js"></script>
     <script src="./schedule.js?v=20260929-prazos"></script>
-    <script src="./app.js?v=20261203-grafico"></script>
+    <script src="./implementation-steps.js?v=1"></script>
+    <script src="./roadmap.js?v=1"></script>
+    <script src="./roadmap-integration.js?v=1"></script>
+    <script src="./app.js?v=20261229-roadmap"></script>
   </body>
 </html>
 

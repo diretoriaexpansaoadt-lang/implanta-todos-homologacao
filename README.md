@@ -22,18 +22,18 @@ No modo local, sem `DATABASE_URL`, o estado continua em `data/app-state.json`.
 Novos arquivos ficam em `private-uploads`. Essas pastas não são publicadas pelo
 servidor web.
 
-## Credenciais locais antigas
+## Acessos locais e homologação
 
-Na primeira inicialização, os usuários `@local` são migrados para hashes:
+Não há senhas padrão no servidor. Para inicializar uma base local nova,
+configure `BOOTSTRAP_ADMIN_PASSWORD` com uma senha exclusiva em `.env`.
+Para criar usuários de demonstração locais com acesso, configure também as
+variáveis `DEV_CONSULTANT_PASSWORD`, `DEV_FRANCHISEE_PASSWORD` e
+`DEV_ACCOUNTING_PASSWORD` com senhas distintas. Usuários sem senha configurada
+não conseguem autenticar. Não reutilize essas senhas na homologação.
 
-- `admin@local` / `admin123`
-- `consultor@local` / `consultor123`
-- `contabilidade@local` / `contabilidade123`
-- `franqueado@local` / `franqueado123`
-
-Use essas contas somente em desenvolvimento. Na homologação, configure
-`BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD` e altere a senha pelo fluxo
-de primeiro acesso.
+Na homologação, configure `BOOTSTRAP_ADMIN_EMAIL` e
+`BOOTSTRAP_ADMIN_PASSWORD` e altere a senha pelo fluxo de primeiro acesso.
+As senhas já armazenadas como hash e convites pendentes são preservados.
 
 ## Recursos de pré-produção
 

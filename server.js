@@ -84,10 +84,10 @@ function defaultState() {
       authTokens: {},
     };
   }
-  const admin = { id: uuid(), name: "Administrador", email: "admin@local", phone: "", role: "Administrador", active: true, passwordHash: hashPassword("admin123"), mustChangePassword: true };
-  const consultant = { id: uuid(), name: "Consultor de implantação", email: "consultor@local", phone: "", role: "Consultor de implantação", active: true, passwordHash: hashPassword("consultor123"), mustChangePassword: true };
-  const franchisee = { id: uuid(), name: "Franqueado", email: "franqueado@local", phone: "", role: "Franqueado", active: true, passwordHash: hashPassword("franqueado123"), mustChangePassword: true };
-  const accounting = { id: uuid(), name: "Contabilidade", email: "contabilidade@local", phone: "", role: "Contabilidade", active: true, passwordHash: hashPassword("contabilidade123"), mustChangePassword: true };
+  const admin = { id: uuid(), name: "Administrador", email: "admin@local", phone: "", role: "Administrador", active: true, passwordHash: config.bootstrapAdminPassword ? hashPassword(config.bootstrapAdminPassword) : "", mustChangePassword: true };
+  const consultant = { id: uuid(), name: "Consultor de implantação", email: "consultor@local", phone: "", role: "Consultor de implantação", active: true, passwordHash: process.env.DEV_CONSULTANT_PASSWORD ? hashPassword(process.env.DEV_CONSULTANT_PASSWORD) : "", mustChangePassword: true };
+  const franchisee = { id: uuid(), name: "Franqueado", email: "franqueado@local", phone: "", role: "Franqueado", active: true, passwordHash: process.env.DEV_FRANCHISEE_PASSWORD ? hashPassword(process.env.DEV_FRANCHISEE_PASSWORD) : "", mustChangePassword: true };
+  const accounting = { id: uuid(), name: "Contabilidade", email: "contabilidade@local", phone: "", role: "Contabilidade", active: true, passwordHash: process.env.DEV_ACCOUNTING_PASSWORD ? hashPassword(process.env.DEV_ACCOUNTING_PASSWORD) : "", mustChangePassword: true };
   const unit = { id: uuid(), name: "Unidade Franqueado", city: "", franchiseeUserId: franchisee.id, createdAt: new Date().toISOString(), active: true };
   franchisee.unitId = unit.id;
   return {
@@ -110,12 +110,6 @@ function defaultState() {
 function migrateAuthentication(state) {
   let changed = false;
   const secretFingerprint = hashToken("secret-fingerprint", config.sessionSecret).slice(0, 16);
-  const localPasswords = {
-    "admin@local": "admin123",
-    "consultor@local": "consultor123",
-    "contabilidade@local": "contabilidade123",
-    "franqueado@local": "franqueado123",
-  };
   const existingTokens = state.authTokens && typeof state.authTokens === "object" ? state.authTokens : {};
   state.authTokens = Object.fromEntries(Object.entries(existingTokens).filter(([, token]) => {
     const valid = token.secretFingerprint === secretFingerprint && new Date(token.expiresAt).getTime() > Date.now();
@@ -129,7 +123,7 @@ function migrateAuthentication(state) {
       const bootstrapPassword = email === String(config.bootstrapAdminEmail).toLowerCase()
         ? config.bootstrapAdminPassword
         : "";
-      const legacyPassword = migrated.password || migrated.senha || localPasswords[email] || bootstrapPassword || "";
+      const legacyPassword = migrated.password || migrated.senha || bootstrapPassword || "";
       if (legacyPassword) migrated.passwordHash = hashPassword(legacyPassword);
       migrated.mustChangePassword = true;
       changed = true;
@@ -164,6 +158,7 @@ async function saveState(state, options = {}) {
     itemPhotos: state.itemPhotos && typeof state.itemPhotos === "object" && !Array.isArray(state.itemPhotos) ? state.itemPhotos : {},
     notifications: Array.isArray(state.notifications) ? state.notifications.slice(0, 500) : [],
     milestones: state.milestones && typeof state.milestones === "object" && !Array.isArray(state.milestones) ? state.milestones : {},
+    implementationRoadmaps: state.implementationRoadmaps && typeof state.implementationRoadmaps === "object" && !Array.isArray(state.implementationRoadmaps) ? state.implementationRoadmaps : {},
     authTokens: state.authTokens && typeof state.authTokens === "object" && !Array.isArray(state.authTokens) ? state.authTokens : {},
   };
   clean.users = clean.users.map((user) => ({
@@ -191,6 +186,8 @@ function stateForUser(state, user) {
     users: (state.users || []).map(publicUser),
   };
   delete safe.authTokens;
+  // Roadmaps have a separate, unit-scoped API; old state clients must not overwrite them.
+  delete safe.implementationRoadmaps;
   if (user.role !== "Franqueado") return safe;
 
   const unitId = user.unitId || state.units.find((unit) => unit.franchiseeUserId === user.id)?.id || "";
@@ -218,6 +215,67 @@ function mergeScopedObject(current, incoming, unitId) {
     if (key.startsWith(`${unitId}::`)) merged[key] = value;
   });
   return merged;
+}
+
+function roadmapError(status, message) {
+  const error = new Error(message);
+  error.roadmapStatus = status;
+  return error;
+}
+
+function roadmapUnitForUser(state, actor, unitId, write = false) {
+  const allowed = ["Administrador", "Consultor de implantação", "Franqueado"];
+  if (!allowed.includes(actor.role)) throw roadmapError(403, "Seu perfil não tem acesso ao passo a passo.");
+  const ownUnitId = actor.unitId || (state.units || []).find((unit) => unit.franchiseeUserId === actor.id)?.id || "";
+  if (actor.role === "Franqueado" && (!ownUnitId || unitId !== ownUnitId)) {
+    throw roadmapError(403, "Você não pode acessar o passo a passo de outra unidade.");
+  }
+  const unit = (state.units || []).find((candidate) => candidate.id === unitId);
+  if (!unit) throw roadmapError(404, "Unidade não encontrada.");
+  if (write && (unit.active === false || unit.implementationArchivedAt)) {
+    throw roadmapError(403, "Esta unidade está arquivada ou inativa e não pode ser alterada.");
+  }
+  return unit;
+}
+
+function validateRoadmapSteps(steps) {
+  if (!Array.isArray(steps) || steps.length > 500) throw roadmapError(400, "Informe até 500 etapas válidas.");
+  const ids = new Set();
+  const normalized = steps.map((step) => {
+    if (!step || typeof step !== "object" || Array.isArray(step)) throw roadmapError(400, "Etapa inválida.");
+    const text = (value, max, required = false) => {
+      if (typeof value !== "string" || value.length > max || (required && !value.trim())) {
+        throw roadmapError(400, "Uma etapa contém campos inválidos ou longos demais.");
+      }
+      return value.trim();
+    };
+    const id = text(step.id, 120, true);
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids.has(id)) throw roadmapError(400, "Os identificadores das etapas devem ser únicos e válidos.");
+    ids.add(id);
+    if (typeof step.essential !== "boolean" || !Number.isSafeInteger(step.order) || step.order < 0 ||
+        !Array.isArray(step.dependencies) || step.dependencies.length > 500 ||
+        step.dependencies.some((dependency) => typeof dependency !== "string" || !dependency || dependency.length > 120)) {
+      throw roadmapError(400, "A etapa contém ordem, prioridade ou dependências inválidas.");
+    }
+    if (new Set(step.dependencies).size !== step.dependencies.length) throw roadmapError(400, "Uma dependência foi informada mais de uma vez.");
+    return {
+      id,
+      title: text(step.title, 300, true),
+      category: text(step.category, 100),
+      phase: text(step.phase, 100),
+      status: text(step.status, 60, true),
+      essential: step.essential,
+      order: step.order,
+      dependencies: [...step.dependencies],
+      notes: text(step.notes, 10000),
+    };
+  });
+  for (const step of normalized) {
+    if (step.dependencies.some((dependency) => dependency === step.id || !ids.has(dependency))) {
+      throw roadmapError(400, "As dependências devem apontar para outras etapas existentes.");
+    }
+  }
+  return normalized;
 }
 
 function synchronizeUsers(currentUsers, incomingUsers, actor) {
@@ -300,6 +358,7 @@ function stateUpdateForUser(current, incoming, actor) {
   const next = { ...current };
   if (actor.role === "Administrador") {
     Object.assign(next, incoming);
+    next.implementationRoadmaps = current.implementationRoadmaps || {};
     next.users = synchronizeUsers(current.users, incoming.users, actor);
     next.authTokens = current.authTokens || {};
     return applyWorkflowGuards(current, next, actor);
@@ -856,7 +915,7 @@ function readBody(req) {
 function serveStatic(req, res) {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
-  const publicFiles = new Set(["/index.html", "/app.js", "/schedule.js", "/styles.css", "/data.js", "/assets/logo-adt.png", "/logo-integra.png"]);
+  const publicFiles = new Set(["/index.html", "/app.js", "/schedule.js", "/styles.css", "/data.js", "/roadmap.js", "/roadmap.css", "/roadmap-integration.js", "/implementation-steps.js", "/assets/logo-adt.png", "/logo-integra.png"]);
   if (!publicFiles.has(pathname)) {
     res.writeHead(403);
     res.end("Forbidden");
@@ -908,6 +967,58 @@ const server = http.createServer(async (req, res) => {
       res.setHeader("Set-Cookie", clearSessionCookies(config));
       await audit(req, user, "auth.logout", {});
       return sendJson(res, 200, { ok: true });
+    }
+
+    if (route === "/api/implementation-roadmaps" && (req.method === "GET" || req.method === "PUT")) {
+      const user = requireAuthentication(req, res);
+      if (!user || (req.method === "PUT" && !requireCsrf(req, res))) return;
+      const unitId = url.searchParams.get("unitId") || "";
+      if (!unitId || unitId.length > 200) return sendJson(res, 400, { error: "Informe uma unidade válida." });
+      try {
+        if (req.method === "GET") {
+          const state = getState();
+          const unit = roadmapUnitForUser(state, user, unitId);
+          const roadmap = Object.hasOwn(state.implementationRoadmaps || {}, unitId) ? state.implementationRoadmaps[unitId] : null;
+          return sendJson(res, 200, {
+            unitId,
+            version: roadmap?.version || 0,
+            steps: roadmap?.steps || null,
+            archived: Boolean(unit.implementationArchivedAt || unit.active === false),
+          });
+        }
+        let input;
+        try { input = JSON.parse(await readBody(req)); } catch { throw roadmapError(400, "Dados do roteiro inválidos."); }
+        if (!input || !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0) {
+          throw roadmapError(400, "Informe a versão do roteiro que está sendo editado.");
+        }
+        const steps = validateRoadmapSteps(input.steps);
+        let previousExportedAt = "";
+        const saved = await saveState((current) => {
+          // Recheck membership inside the write queue, in case access changed meanwhile.
+          const actor = (current.users || []).find((candidate) => candidate.id === user.id && candidate.active !== false);
+          if (!actor) throw roadmapError(403, "Seu acesso não está mais ativo.");
+          roadmapUnitForUser(current, actor, unitId, true);
+          const roadmaps = current.implementationRoadmaps || {};
+          const previous = Object.hasOwn(roadmaps, unitId) ? roadmaps[unitId] : null;
+          if ((previous?.version || 0) !== input.expectedVersion) {
+            throw roadmapError(409, "O passo a passo foi atualizado por outro usuário. Recarregue antes de salvar.");
+          }
+          previousExportedAt = current.exportedAt || "";
+          current.implementationRoadmaps = { ...roadmaps, [unitId]: { version: input.expectedVersion + 1, steps } };
+          return current;
+        }, { skipSchedule: true });
+        await audit(req, user, "roadmap.updated", { unitId, version: input.expectedVersion + 1, steps: steps.length });
+        return sendJson(res, 200, {
+          unitId,
+          ...saved.implementationRoadmaps[unitId],
+          archived: false,
+          previousExportedAt,
+          exportedAt: saved.exportedAt,
+        });
+      } catch (error) {
+        if (error.roadmapStatus) return sendJson(res, error.roadmapStatus, { error: error.message });
+        throw error;
+      }
     }
 
     if (route === "/api/state" && req.method === "GET") {

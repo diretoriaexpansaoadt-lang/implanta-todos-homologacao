@@ -147,7 +147,7 @@ let showArchivedDocuments = false;
 
 const ROLE_PERMISSIONS = {
   "Administrador": {
-    views: ["dashboard", "items", "pending", "alerts", "purchases", "categories", "myUnit", "documents", "units", "users"],
+    views: ["dashboard", "implementationRoadmap", "items", "pending", "alerts", "purchases", "categories", "myUnit", "documents", "units", "users"],
     editItems: true,
     manageUsers: true,
     manageUnits: true,
@@ -169,7 +169,7 @@ const ROLE_PERMISSIONS = {
     changeStatus: true,
   },
   "Consultor de implantação": {
-    views: ["dashboard", "items", "pending", "alerts", "purchases", "categories", "myUnit", "documents", "units"],
+    views: ["dashboard", "implementationRoadmap", "items", "pending", "alerts", "purchases", "categories", "myUnit", "documents", "units"],
     editItems: true,
     manageUsers: false,
     manageUnits: true,
@@ -191,7 +191,7 @@ const ROLE_PERMISSIONS = {
     changeStatus: true,
   },
   "Franqueado": {
-    views: ["dashboard", "myUnit", "pending", "documents"],
+    views: ["dashboard", "implementationRoadmap", "myUnit", "pending", "documents"],
     editItems: false,
     manageUsers: false,
     manageUnits: false,
@@ -238,6 +238,7 @@ const ROLE_PERMISSIONS = {
 
 const PERMISSION_LABELS = [
   ["dashboard", "Ver Dashboard"],
+  ["implementationRoadmap", "Ver passo a passo da implantação"],
   ["items", "Ver Base de Itens"],
   ["pending", "Ver Pendências"],
   ["alerts", "Ver Alertas"],
@@ -553,13 +554,6 @@ function isGlobalUnitRole(role) {
   return ["Administrador", "Consultor de implantação", "Contabilidade"].includes(role);
 }
 
-function defaultPasswordForRole(role) {
-  if (role === "Administrador") return "admin123";
-  if (role === "Contabilidade") return "contabilidade123";
-  if (role === "Consultor de implantação") return "consultor123";
-  return "franqueado123";
-}
-
 function generatePassword() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   let password = "";
@@ -633,12 +627,11 @@ function ensureAdministratorAccess() {
   const adminEmail = "admin@local";
   let admin = users.find((user) => user.email.toLowerCase() === adminEmail);
   if (!admin) {
-    admin = normalizeUser({ name: "Administrador", email: adminEmail, phone: "", password: "admin123", role: "Administrador", active: true });
+    admin = normalizeUser({ name: "Administrador", email: adminEmail, phone: "", role: "Administrador", active: true });
     users.unshift(admin);
   }
   admin.name = admin.name || "Administrador";
   admin.role = "Administrador";
-  if (!API_ENABLED) admin.password = "admin123";
   admin.active = true;
   saveUsers();
 }
@@ -648,12 +641,11 @@ function ensureAccountingAccess() {
   const email = "contabilidade@local";
   let user = users.find((candidate) => candidate.email.toLowerCase() === email);
   if (!user) {
-    user = normalizeUser({ name: "Contabilidade", email, phone: "", password: "contabilidade123", role: "Contabilidade", active: true });
+    user = normalizeUser({ name: "Contabilidade", email, phone: "", role: "Contabilidade", active: true });
     users.push(user);
   }
   user.name = user.name || "Contabilidade";
   user.role = "Contabilidade";
-  if (!API_ENABLED) user.password = user.password || "contabilidade123";
   user.active = true;
   saveUsers();
 }
@@ -1749,6 +1741,7 @@ function itemsContextUnit() {
 
 function setView(view) {
   if (!canView(view)) view = fallbackView();
+  if (view === "implementationRoadmap" && currentView !== view) invalidateImplementationRoadmap();
   currentView = view;
   closeMobileNavigation();
   document.querySelectorAll(".nav-item").forEach((btn) => btn.classList.toggle("is-active", btn.dataset.view === view));
@@ -1756,6 +1749,7 @@ function setView(view) {
   document.getElementById(`${view}View`).classList.add("is-visible");
   const titles = {
     dashboard: "Dashboard Executivo",
+    implementationRoadmap: "Passo a passo da implantação",
     items: "Base de Itens",
     pending: "Pendências",
     alerts: "Alertas e notificações",
@@ -1795,6 +1789,7 @@ function render() {
   renderDashboardUnitFilter();
   renderFilters();
   renderDashboard();
+  if (currentView === "implementationRoadmap") renderImplementationRoadmap();
   if (currentView === "items") renderItemsTable();
   if (currentView === "pending") renderPending();
   if (currentView === "alerts") renderAlerts();

@@ -39,7 +39,7 @@ function loadConfig(appDir) {
     sessionHours: Number(process.env.SESSION_HOURS || 12),
     firstAccessHours: Number(process.env.FIRST_ACCESS_HOURS || 48),
     bootstrapAdminEmail: process.env.BOOTSTRAP_ADMIN_EMAIL || "admin@local",
-    bootstrapAdminPassword: process.env.BOOTSTRAP_ADMIN_PASSWORD || (productionLike ? "" : "admin123"),
+    bootstrapAdminPassword: process.env.BOOTSTRAP_ADMIN_PASSWORD || "",
     trustProxy: booleanEnv("TRUST_PROXY", productionLike),
     allowedOrigin: process.env.ALLOWED_ORIGIN || process.env.PUBLIC_APP_URL || "",
     databaseUrl: process.env.DATABASE_URL || "",

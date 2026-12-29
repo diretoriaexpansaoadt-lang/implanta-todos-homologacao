@@ -11,7 +11,7 @@ const context = vm.createContext({ console, Intl, Date, Set, Map, URLSearchParam
   OpeningSchedule: require('./schedule'), localStorage: { getItem: key => data.get(key) || null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) },
   window: { location: { protocol: 'https:', search: '' }, ENXOVAL_DATA: { items: [], statuses: [], categories: [], priorities: [] }, addEventListener() {} },
   document: { getElementById: node, querySelector: node, querySelectorAll: () => [], addEventListener() {} } });
-vm.runInContext(fs.readFileSync(__dirname + '/app.js', 'utf8').replace(/initializeApp\(\);\s*$/, ''), context);
+vm.runInContext(fs.readFileSync(__dirname + '/app.js', 'utf8').replace(/^initializeApp\(\);\s*$/m, ''), context);
 vm.runInContext(`
 users = [normalizeUser({id:'admin', role:'Administrador', active:true})];
 activeUserId = authenticatedUserId = 'admin';
