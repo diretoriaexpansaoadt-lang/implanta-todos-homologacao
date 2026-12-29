@@ -1643,8 +1643,20 @@ async function sendUserInvite(user) {
 function toNumber(value) {
   if (value === "" || value === null || value === undefined) return "";
   if (typeof value === "number") return Number.isFinite(value) ? value : "";
-  const parsed = Number(String(value).replace(/[R$\s.]/g, "").replace(",", "."));
+  const clean = String(value).replace(/[R$\s]/g, "");
+  if (!clean) return "";
+  // Brazilian formatted numbers use commas for decimals; number inputs and
+  // JSON decimal strings use dots, which must not be stripped.
+  const normalized = clean.includes(",") ? clean.replace(/\./g, "").replace(",", ".")
+    : /^[+-]?\d{1,3}(?:\.\d{3}){2,}$/.test(clean) ? clean.replace(/\./g, "") : clean;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : "";
+}
+
+function parseBrazilianAmount(value) {
+  const clean = String(value ?? "").replace(/[R$\s]/g, "");
+  if (/^[+-]?\d{1,3}(?:\.\d{3})+$/.test(clean)) return toNumber(clean.replace(/\./g, ""));
+  return toNumber(value);
 }
 
 function isLikelyUrl(value) {
@@ -2868,8 +2880,8 @@ function addChecklistItemFromPrompt() {
     descricao: description.trim(),
     fornecedor: supplier.trim(),
     fornecedorLink: "",
-    valor: toNumber(valueInput),
-    quantidade: toNumber(quantityInput) || 1,
+    valor: parseBrazilianAmount(valueInput),
+    quantidade: parseBrazilianAmount(quantityInput) || 1,
     prazo: deadline.trim() || "A DEFINIR",
     vencimento: deriveDueDate(deadline.trim()),
     status: "A Comprar",
