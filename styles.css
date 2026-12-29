@@ -683,6 +683,16 @@ select,
 #itemsTable td:nth-child(6) .cell-input { min-width: 0; }
 #itemsTable .link-cell { grid-template-columns: minmax(65px, 1fr) auto; }
 
+/* Os campos numéricos precisam de espaço mesmo com totais muito longos. */
+#itemsTable th:nth-child(7),
+#itemsTable td:nth-child(7) { min-width: 140px; }
+#itemsTable th:nth-child(8),
+#itemsTable td:nth-child(8) { min-width: 100px; }
+#itemsTable td:nth-child(7) .cell-input { min-width: 120px; }
+#itemsTable td:nth-child(8) .cell-input { min-width: 80px; }
+#itemsTable td:nth-child(7) .cell-input,
+#itemsTable td:nth-child(8) .cell-input { border-color: var(--line); background: #fff; }
+
 .supplier-link {
   display: inline-flex;
   align-items: center;

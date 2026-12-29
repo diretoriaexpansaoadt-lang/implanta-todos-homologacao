@@ -3413,8 +3413,13 @@ function handleItemsTableEdit(event) {
   if (!control) return;
   if (["item", "descricao"].includes(control.dataset.field)) control.title = control.value;
   const row = event.target.closest("tr");
-const isTyping = event.type === "input" && ["item", "descricao", "fornecedor", "fornecedorLink", "prazo"].includes(control.dataset.field);
-updateItem(row.dataset.id, control.dataset.field, control.value, { render: !isTyping });  if (control.dataset.field === "valor" || control.dataset.field === "quantidade") {
+  const numeric = ["valor", "quantidade"].includes(control.dataset.field);
+  if (numeric && control.validity?.badInput) return;
+  const value = numeric && control.value !== "" ? control.valueAsNumber : control.value;
+  if (numeric && value !== "" && !Number.isFinite(value)) return;
+  const isTyping = event.type === "input" && ["item", "descricao", "fornecedor", "fornecedorLink", "prazo", "valor", "quantidade"].includes(control.dataset.field);
+  updateItem(row.dataset.id, control.dataset.field, value, { render: !isTyping });
+  if (numeric) {
     const item = items.find((candidate) => candidate.id === row.dataset.id);
     const unit = itemsContextUnit();
     row.querySelector(".total").textContent = money.format(totalOf(itemForUnit(item, unit?.id)));
