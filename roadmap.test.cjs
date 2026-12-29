@@ -99,3 +99,18 @@ test('a failed save leaves the original step unchanged and displays an error', a
   ui.click('screen', undefined, 'roadmap');
   assert.match(ui.root.innerHTML, /0 de 1 passos concluídos/);
 });
+
+test('exibe a inauguração por unidade e permite corrigir ou desfazer o registro', async () => {
+  let saved;
+  const unit={id:'unidade-1',name:'Unidade A',actualOpeningDate:'2025-01-02'};
+  const ui=setup([makeStep('one','Primeiro',0)],async()=>{}, {unit,canMarkOpened:true,today:'2026-12-31',onOpeningSave:async date=>{saved=date;}});
+  assert.match(ui.root.innerHTML,/Inaugurada em 02\/01\/2025/);
+  assert.match(ui.root.innerHTML,/Atualizar data/);
+  ui.click('screen',undefined,'steps');
+  assert.match(ui.root.innerHTML,/Inaugurada em 02\/01\/2025/);
+  window.confirm=()=>true;
+  ui.click('opening-clear'); await tick();
+  assert.equal(saved,'');
+  assert.match(ui.root.innerHTML,/Inauguração ainda não registrada/);
+  assert.match(ui.root.innerHTML,/Registrar inauguração/);
+});

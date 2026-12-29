@@ -2,6 +2,7 @@
 let roadmapSelectedUnitId = '';
 let roadmapLoadedKey = '';
 let roadmapLoadGeneration = 0;
+let roadmapObservedOpeningDate = '';
 
 function invalidateImplementationRoadmap() {
   roadmapLoadedKey = '';
@@ -17,8 +18,9 @@ async function renderImplementationRoadmap() {
   }
   const unit = choices.find(candidate => candidate.id === roadmapSelectedUnitId) || null;
   const key = `${authenticatedUserId}::${activeUserId}::${unit?.id || ''}`;
-  if (roadmapLoadedKey === key) return;
+  if (roadmapLoadedKey === key && roadmapObservedOpeningDate === (unit?.actualOpeningDate || '')) return;
   roadmapLoadedKey = key;
+  roadmapObservedOpeningDate = unit?.actualOpeningDate || '';
   const generation = ++roadmapLoadGeneration;
   if (!unit) {
     window.ImplementationRoadmap.render(container, { unit: null, units: choices, steps: [], canEdit: false });
@@ -43,6 +45,31 @@ async function renderImplementationRoadmap() {
       units: choices,
       steps,
       canEdit: !data.archived && !isImplementationArchived(unit),
+      canMarkOpened: can('manageUnits') && !data.archived && !isImplementationArchived(unit),
+      today: OpeningSchedule.today(),
+      async onOpeningSave(date) {
+        if (generation !== roadmapLoadGeneration) throw new Error('A unidade foi alterada. Atualize a página e tente novamente.');
+        if (!API_ENABLED) {
+          unit.actualOpeningDate = date;
+          roadmapObservedOpeningDate = date;
+          saveUnits();
+          return;
+        }
+        const expectedExportedAt = lastRemoteSync;
+        const response = await apiFetch('/api/units/opening', {
+          method:'PUT', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({unitId:unit.id, actualOpeningDate:date, expectedExportedAt}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Não foi possível registrar a inauguração.');
+        if (lastRemoteSync === expectedExportedAt) lastRemoteSync = result.exportedAt || lastRemoteSync;
+        const updated = (result.units || []).find(candidate => candidate.id === unit.id);
+        unit.actualOpeningDate = updated?.actualOpeningDate || '';
+        roadmapObservedOpeningDate = unit.actualOpeningDate;
+        const current = units.find(candidate => candidate.id === unit.id);
+        if (current) current.actualOpeningDate = unit.actualOpeningDate;
+        saveUnits();
+      },
       onSelectUnit(id) {
         roadmapSelectedUnitId = id;
         invalidateImplementationRoadmap();

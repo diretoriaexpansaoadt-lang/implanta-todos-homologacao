@@ -407,6 +407,7 @@ function loadUnits() {
 function normalizeUnit(unit) {
   return {
     plannedOpeningDate: unit.plannedOpeningDate || "",
+    actualOpeningDate: unit.actualOpeningDate || "",
     documentLeadDays: unit.documentLeadDays ?? "",
     itemLeadDays: unit.itemLeadDays ?? "",
     adjustedOpeningDate: unit.adjustedOpeningDate || "",
@@ -1171,6 +1172,7 @@ async function dispatchNotificationEmail(notification) {
 
 function unitOpeningForecast(unitId) {
   const scheduledUnit = units.find(row => row.id === unitId);
+  if (scheduledUnit?.actualOpeningDate) return { date: scheduledUnit.actualOpeningDate, className: "ready", label: `Inaugurada em ${formatDate(scheduledUnit.actualOpeningDate)}` };
   if (scheduledUnit?.plannedOpeningDate) {
     const forecast = OpeningSchedule.forecast(appState(), scheduledUnit);
     return { date: forecast.date, className: forecast.delay ? "overdue" : "ok",
@@ -1508,7 +1510,8 @@ function renderOpeningNotice() {
   const panel = document.getElementById("openingScheduleNotice");
   if (!panel) return;
   const context = can("viewAllUnits") ? operationalUnits().filter(unit => !selectedUnitId || unit.id === selectedUnitId) : [currentUnit()].filter(Boolean);
-  panel.innerHTML = context.filter(unit => unit.plannedOpeningDate).map(unit => {
+  panel.innerHTML = context.filter(unit => unit.plannedOpeningDate || unit.actualOpeningDate).map(unit => {
+    if (unit.actualOpeningDate) return `<div class="form-note"><strong>${escapeHtml(unit.name)} · Inaugurada em ${escapeHtml(formatDate(unit.actualOpeningDate))}</strong></div>`;
     const info = OpeningSchedule.forecast(appState(), unit);
     const soon = info.tasks.filter(task => !task.done && task.due && OpeningSchedule.distance(task.due, OpeningSchedule.today()) >= 0 && OpeningSchedule.distance(task.due, OpeningSchedule.today()) <= 3);
     const overdue = info.tasks.filter(task => !task.done && task.due && OpeningSchedule.distance(OpeningSchedule.today(), task.due) > 0);

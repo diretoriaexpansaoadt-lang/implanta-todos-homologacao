@@ -321,6 +321,8 @@ function applyWorkflowGuards(current, proposed, actor) {
   proposed.units = (proposed.units || []).map((unit) => {
     const previous = currentById.get(unit.id) || {};
     const guarded = { ...unit };
+    // Opening dates can only be changed by the dedicated, validated endpoint.
+    guarded.actualOpeningDate = previous.actualOpeningDate || "";
 
     if (previous.implementationArchivedAt) {
       guarded.implementationArchivedAt = previous.implementationArchivedAt;
@@ -613,8 +615,9 @@ async function runAlerts() {
       const remaining = OpeningSchedule.distance(task.due, OpeningSchedule.today());
       if (remaining > 3) continue;
       const alert = remaining < 0 ? `Atrasado há ${-remaining} dia(s)` : remaining === 0 ? "Vence hoje" : `Vence em ${remaining} dia(s)`;
-      const subject = `Cronograma de inauguração - ${unit.name}`;
-      const body = `${unit.name}: ${task.name}. ${alert}. Vencimento: ${task.due}. Inauguração planejada: ${info.planned}. Previsão atualizada: ${info.date}.${info.delay ? ` O atraso no cronograma deslocou a previsão em ${info.delay} dia(s).` : ""}`;
+      const subject = unit.actualOpeningDate ? `Pendências da unidade - ${unit.name}` : `Cronograma de inauguração - ${unit.name}`;
+      const openingMessage = unit.actualOpeningDate ? `Unidade inaugurada em ${unit.actualOpeningDate}.` : `Inauguração planejada: ${info.planned}. Previsão atualizada: ${info.date}.${info.delay ? ` O atraso no cronograma deslocou a previsão em ${info.delay} dia(s).` : ""}`;
+      const body = `${unit.name}: ${task.name}. ${alert}. Vencimento: ${task.due}. ${openingMessage}`;
       for (const user of recipientsForUnit(state, unit)) {
         for (const channel of ["email", "whatsapp"]) {
           const key = `opening::${OpeningSchedule.today()}::${task.key}::${task.due}::${user.id}::${channel}`;
@@ -1045,6 +1048,40 @@ const server = http.createServer(async (req, res) => {
       }
       await audit(req, user, "state.updated", { exportedAt: saved.exportedAt });
       return sendJson(res, 200, stateForUser(saved, user));
+    }
+    if (route === "/api/units/opening" && req.method === "PUT") {
+      const user = requireAuthentication(req, res, ["Administrador", "Consultor de implantação"]);
+      if (!user || !requireCsrf(req, res)) return;
+      const input = JSON.parse(await readBody(req));
+      if (typeof input.unitId !== "string" || typeof input.actualOpeningDate !== "string" ||
+          (input.actualOpeningDate && (!OpeningSchedule.validDate(input.actualOpeningDate) || input.actualOpeningDate > OpeningSchedule.today()))) {
+        return sendJson(res, 400, { error: "Informe uma data de inauguração válida que não esteja no futuro." });
+      }
+      try {
+        const saved = await saveState(current => {
+          if (!input.expectedExportedAt || input.expectedExportedAt !== current.exportedAt) {
+            const error = new Error("Os dados foram atualizados por outro usuário. Atualize a página e tente novamente.");
+            error.code = "STALE_STATE"; throw error;
+          }
+          const actor = current.users.find(candidate => candidate.id === user.id && candidate.active !== false);
+          if (!actor || !["Administrador", "Consultor de implantação"].includes(actor.role)) {
+            const error = new Error("Você não tem permissão para esta operação."); error.code = "FORBIDDEN"; throw error;
+          }
+          const unit = current.units.find(candidate => candidate.id === input.unitId && candidate.active !== false);
+          if (!unit || unit.implementationArchivedAt) {
+            const error = new Error("Unidade não encontrada ou implantação arquivada."); error.code = "INVALID_UNIT"; throw error;
+          }
+          unit.actualOpeningDate = input.actualOpeningDate;
+          return current;
+        }, { skipSchedule: true });
+        await audit(req, user, "unit.opening.updated", { unitId: input.unitId, actualOpeningDate: input.actualOpeningDate });
+        return sendJson(res, 200, stateForUser(saved, user));
+      } catch (error) {
+        if (error.code === "STALE_STATE") return sendJson(res, 409, { error: error.message });
+        if (error.code === "FORBIDDEN") return sendJson(res, 403, { error: error.message });
+        if (error.code === "INVALID_UNIT") return sendJson(res, 400, { error: error.message });
+        throw error;
+      }
     }
     if (route === "/api/units/deactivate" && req.method === "POST") {
       const user = requireAuthentication(req, res, ["Administrador"]);

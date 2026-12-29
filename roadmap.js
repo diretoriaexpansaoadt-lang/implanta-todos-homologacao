@@ -51,10 +51,24 @@
       var noUnit = !opts.unit;
       return '<div class="ir-list-head"><p>Siga a sequência, registre o andamento e adapte os passos da unidade.</p>' + (editable ? '<button class="ir-primary" type="button" data-action="add"' + (state.pending || noUnit ? ' disabled' : '') + '>＋ Adicionar passo</button>' : '') + '</div><div class="ir-list"><div class="ir-filters"><label class="ir-search"><span class="ir-sr">Buscar passo, detalhe ou contato</span><input type="search" data-action="search" placeholder="Buscar passo ou detalhe" value="' + e(state.query) + '"></label><label><span class="ir-sr">Filtrar por frente</span><select data-action="category">' + option('', 'Todas as frentes', state.category) + categories().map(function(c) { return option(c,c,state.category); }).join('') + '</select></label><label><span class="ir-sr">Filtrar por fase</span><select data-action="filter-phase">' + option('', 'Todas as fases', state.filterPhase) + PHASES.map(function(p){ return option(p,p,state.filterPhase); }).join('') + '</select></label><label><span class="ir-sr">Filtrar por situação</span><select data-action="filter-status">' + option('', 'Todas as situações', state.status) + STATUSES.map(function(s){ return option(s,s,state.status); }).join('') + '</select></label></div><div class="ir-result"><span>' + filtered.length + ' passos encontrados</span><span>Sequência de execução</span></div><p class="ir-instructions">Arraste pelo ícone de pontos para mudar a ordem. Use o botão + para adicionar um passo abaixo.</p>' + (filtered.length ? filtered.map(function(s){ return row(s,state.steps.indexOf(s)); }).join('') : '<p class="ir-empty">Nenhum passo encontrado.</p>') + '</div>';
     }
+    function openingStatus() {
+      var date = opts.unit && opts.unit.actualOpeningDate || '';
+      var formatted = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split('-').reverse().join('/') : '';
+      var status = formatted ? 'Inaugurada em ' + e(formatted) : 'Inauguração ainda não registrada';
+      var form = opts.canMarkOpened ? '<form class="ir-opening-form"><label>Data da inauguração <input type="date" name="actualOpeningDate" value="' + e(date) + '" max="' + e(opts.today || '') + '" required' + (state.pending ? ' disabled' : '') + '></label><button class="ir-primary" type="submit"' + (state.pending ? ' disabled' : '') + '>' + (date ? 'Atualizar data' : 'Registrar inauguração') + '</button>' + (date ? '<button class="ir-opening-clear" type="button" data-action="opening-clear"' + (state.pending ? ' disabled' : '') + '>Desfazer registro</button>' : '') + '</form>' : '';
+      return '<section class="ir-opening-status"><div><strong>' + status + '</strong><p>O acompanhamento das etapas continua após a inauguração.</p></div>' + form + '</section>';
+    }
+    async function saveOpening(date) {
+      if (!opts.canMarkOpened || state.pending || typeof opts.onOpeningSave !== 'function') return;
+      state.pending = true; state.error = ''; draw();
+      try { await opts.onOpeningSave(date); opts.unit.actualOpeningDate = date; }
+      catch (err) { state.error = 'Não foi possível registrar a inauguração. ' + (err && err.message ? err.message : 'Tente novamente.'); }
+      state.pending = false; draw();
+    }
     function draw(focusSearch) {
       if (container.__implementationRoadmapToken !== renderToken) return;
       var unitSelect = (opts.units || []).length ? '<label class="ir-unit-select">Unidade <select data-action="unit"' + (state.pending ? ' disabled' : '') + '>' + option('', 'Selecione uma unidade', opts.unit && opts.unit.id) + opts.units.map(function (u) { return option(u.id,label(u),opts.unit && opts.unit.id); }).join('') + '</select></label>' : '<span class="ir-current-unit">' + e(label(opts.unit)) + '</span>';
-      container.innerHTML = '<div class="ir-module"><div class="ir-header"><div><p class="ir-eyebrow">IMPLANTAÇÃO DE UNIDADES</p><h2>' + (state.screen === 'roadmap' ? 'Roadmap da unidade' : 'Passo a passo') + '</h2><p>' + (state.screen === 'roadmap' ? 'Veja como cada frente se conecta à abertura da unidade.' : 'Acompanhe a implantação da unidade.') + '</p></div>' + unitSelect + '</div><nav class="ir-view-tabs" aria-label="Visualização da implantação"><button type="button" data-action="screen" data-value="roadmap" aria-pressed="' + (state.screen === 'roadmap') + '" class="' + (state.screen === 'roadmap' ? 'is-active' : '') + '">Roadmap</button><button type="button" data-action="screen" data-value="steps" aria-pressed="' + (state.screen === 'steps') + '" class="' + (state.screen === 'steps' ? 'is-active' : '') + '">Passo a passo</button></nav><div class="ir-notice" role="status" aria-live="polite">' + e(state.pending ? 'Salvando alterações…' : state.error) + '</div>' + (!opts.unit ? '<p class="ir-empty">Selecione uma unidade para acompanhar sua implantação.</p>' : (state.screen === 'roadmap' ? roadmap() : stepsView())) + '</div>';
+      container.innerHTML = '<div class="ir-module"><div class="ir-header"><div><p class="ir-eyebrow">IMPLANTAÇÃO DE UNIDADES</p><h2>' + (state.screen === 'roadmap' ? 'Roadmap da unidade' : 'Passo a passo') + '</h2><p>' + (state.screen === 'roadmap' ? 'Veja como cada frente se conecta à abertura da unidade.' : 'Acompanhe a implantação da unidade.') + '</p></div>' + unitSelect + '</div><nav class="ir-view-tabs" aria-label="Visualização da implantação"><button type="button" data-action="screen" data-value="roadmap" aria-pressed="' + (state.screen === 'roadmap') + '" class="' + (state.screen === 'roadmap' ? 'is-active' : '') + '">Roadmap</button><button type="button" data-action="screen" data-value="steps" aria-pressed="' + (state.screen === 'steps') + '" class="' + (state.screen === 'steps' ? 'is-active' : '') + '">Passo a passo</button></nav><div class="ir-notice" role="status" aria-live="polite">' + e(state.pending ? 'Salvando alterações…' : state.error) + '</div>' + (!opts.unit ? '<p class="ir-empty">Selecione uma unidade para acompanhar sua implantação.</p>' : openingStatus() + (state.screen === 'roadmap' ? roadmap() : stepsView())) + '</div>';
       container.querySelectorAll('[data-progress]').forEach(function (bar) {
         var percent = Math.max(0, Math.min(100, Number(bar.dataset.progress) || 0));
         bar.style.width = percent + '%';
@@ -88,6 +102,7 @@
       var action=button.dataset.action, id=button.dataset.id;
       if (action==='screen') { state.screen=button.dataset.value; state.error=''; draw(); }
       else if (action==='phase') { state.phase=button.dataset.value; draw(); }
+      else if (action==='opening-clear' && opts.canMarkOpened && window.confirm('Desfazer o registro de inauguração desta unidade?')) saveOpening('');
       else if (action==='expand') { state.expanded=state.expanded===id?'':id; draw(); }
       else if (action==='add') addAfter(null);
       else if (action==='add-after') addAfter(id);
@@ -108,6 +123,8 @@
     };
     container.oninput = function(event) { if (event.target.dataset.action==='search') {state.query=event.target.value; draw(true);} };
     container.onsubmit = function(event) {
+      var openingForm=event.target.closest('.ir-opening-form');
+      if (openingForm) { event.preventDefault(); var openingDate=String(new FormData(openingForm).get('actualOpeningDate') || ''); if (openingDate) saveOpening(openingDate); return; }
       var form=event.target.closest('.ir-editor'); if (!form) return; event.preventDefault(); if (controlsDisabled()) return;
       var data=new FormData(form), next=copy(state.steps), step=next.find(function(s){return String(s.id)===form.dataset.id;}); if (!step) return;
       step.title=String(data.get('title') || '').trim(); if (!step.title) return;
